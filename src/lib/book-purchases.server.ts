@@ -125,23 +125,14 @@ export async function settleBookPurchase(intent: StripePaymentIntent): Promise<S
   const paidUsd = intent.amount / 100;
   const quantity = Number(purchase.quantity ?? 1) || 1;
 
-  // Receipt email + admin Telegram notification — both best-effort.
+  // No email to the customer — payments are announced only to the admin on Telegram.
   void (async () => {
     try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(purchase.user_id);
-      const email = authUser?.user?.email;
-      const name = (authUser?.user?.user_metadata as { name?: string } | null)?.name ?? "";
-      if (email) {
-        const { sendBookPurchaseEmail } = await import("@/lib/email.server");
-        await sendBookPurchaseEmail(email, name, bookTitle, paidUsd, instantDelivery, quantity).catch(console.error);
-        const { notifyTelegram } = await import("@/lib/telegram.server");
-        await notifyTelegram(
-          `📚 Book sold: "${bookTitle}"${quantity > 1 ? ` ×${quantity}` : ""} — $${paidUsd.toFixed(2)} to ${email}` +
-            (instantDelivery ? "" : "\n⚠️ NEEDS DELIVERY — fulfil it in Admin → Sales"),
-        ).catch(() => {});
-      }
-    } catch { /* notifications are best-effort */ }
+      const { tgBookSale } = await import("@/lib/telegram.server");
+      await tgBookSale({ purchaseId: purchase.id, userId: purchase.user_id, bookTitle, paidUsd, quantity, instantDelivery });
+    } catch (e) {
+      console.error("Telegram sale notification failed:", e);
+    }
   })();
 
   return "granted";

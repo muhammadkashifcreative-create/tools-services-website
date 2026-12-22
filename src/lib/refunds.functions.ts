@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireDirectAuth as requireSupabaseAuth, isAdminUser } from "@/lib/direct-auth-middleware.server";
 import { booksTable, bookPurchasesTable } from "@/lib/book-purchases.server";
+import { contactLabel } from "@/lib/guest-contact";
 
 /**
  * Refunds always pass through admin approval — a customer can *request* a
@@ -122,7 +123,7 @@ export const adminListRefunds = createServerFn({ method: "GET" })
     ]);
     const titleById = new Map((bookRows ?? []).map((b: { id: string; title: string }) => [b.id, b.title]));
     const nameById = new Map((profiles ?? []).map((p) => [p.id, (p.full_name || p.username || null) as string | null]));
-    const emailById = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+    const emailById = new Map((authUsers?.users ?? []).map((u) => [u.id, contactLabel(u.email)]));
 
     return {
       ready: true,

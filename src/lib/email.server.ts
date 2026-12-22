@@ -7,6 +7,9 @@ const LOGO_URL = "https://www.socialpadu.my/logo.png";
 const FAVICON_URL = "https://www.socialpadu.my/favicon.png";
 
 async function sendEmail(to: string, subject: string, html: string, from = FROM) {
+  // Phone-only guest customers are stored under a placeholder address — never mail it.
+  const { isPhoneEmail } = await import("@/lib/guest-contact");
+  if (isPhoneEmail(to)) return { skipped: true };
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
   const res = await fetch("https://api.resend.com/emails", {
@@ -289,13 +292,13 @@ export async function sendNewBookAnnouncement(
   return sent;
 }
 
-export async function sendBookDeliveredEmail(to: string, name: string, bookTitle: string) {
+export async function sendBookDeliveredEmail(to: string, name: string, bookTitle: string, orderPath = "/dashboard/library") {
   const body = `
     ${heroIcon("📚", "#f0fdf4")}
     ${h1("Your book has been delivered!")}
-    ${subtitle(`Hi <strong>${name || "there"}</strong>, good news — <strong>${bookTitle}</strong> is now in your library, ready to download. It's yours for life, so come back for it any time.`)}
-    ${cta("Download from My Library →", `${BASE_URL}/dashboard/library`)}
-    <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;text-align:center;">Problem with your download? Open a support case from your dashboard and we'll fix it fast.</p>
+    ${subtitle(`Hi <strong>${name || "there"}</strong>, good news — <strong>${bookTitle}</strong> is ready to download. Keep this email — the button below is your personal link to your order.`)}
+    ${cta("Download your book →", `${BASE_URL}${orderPath}`)}
+    <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;text-align:center;">Problem with your download? <a href="${BASE_URL}/contact" style="color:#e07b2e;">Contact us</a> and we'll fix it fast.</p>
   `;
   await sendEmail(to, `📚 "${bookTitle}" has been delivered — download it now`, layout(`"${bookTitle}" is ready in your library`, "Book Delivered", body));
 }

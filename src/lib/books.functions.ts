@@ -152,14 +152,16 @@ function lineTotalCents(priceUsd: number, quantity: number): number {
  * order is its own purchase row.
  */
 export const createBookPaymentIntent = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: { bookId: string; quantity?: number }) =>
+  .inputValidator((d: { bookId: string; quantity?: number; contact?: string; name?: string }) =>
     z.object({
       bookId: z.string().uuid(),
       quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
+      // Guests only: the email or phone number the order is saved under.
+      contact: z.string().trim().max(254).optional(),
+      name: z.string().trim().max(80).optional(),
     }).parse(d),
   )
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data }) => {
     const books = await booksTable();
     const { data: book, error } = await books
       .select("id, slug, title, author, price_usd, cover_url, published")
@@ -169,6 +171,11 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
     if (!book || !(book as { published: boolean }).published) throw new Error("This book is not available.");
 
     const b = book as { id: string; slug: string; title: string; author: string | null; price_usd: number; cover_url: string | null };
+
+    // No account needed: logged-in shoppers use theirs, guests are matched by email/phone.
+    const { resolveCheckoutCustomer, orderToken } = await import("@/lib/guest.server");
+    const customer = await resolveCheckoutCustomer({ contact: data.contact, name: data.name });
+    const context = { userId: customer.userId };
 
     // Quantity rides on a column the admin migrates in — until it exists,
     // checkout stays single-copy rather than charging for copies we can't record.
@@ -183,13 +190,13 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
       .eq("book_id", b.id)
       .eq("status", "paid")
       .limit(5);
-    const alreadyOwned = ((owned ?? []) as Array<{ id: string; refund_status?: string | null }>).some((o) => o.refund_status !== "refunded");
+    // Only tell logged-in shoppers — a guest typing an email shouldn't learn what that person owns.
+    const alreadyOwned = !customer.guest && ((owned ?? []) as Array<{ id: string; refund_status?: string | null }>).some((o) => o.refund_status !== "refunded");
 
     const { isStripeConfigured, createPaymentIntent, retrievePaymentIntent, updatePaymentIntentAmount } = await import("@/lib/stripe.server");
     if (!isStripeConfigured()) throw new Error("Payments are not configured yet. Please contact support.");
 
     const amountUsdCents = lineTotalCents(b.price_usd, quantity);
-    const email = (context as { email?: string }).email ?? null;
     const checkoutBook = { id: b.id, slug: b.slug, title: b.title, author: b.author, price_usd: b.price_usd, cover_url: b.cover_url } as CheckoutBook;
 
     // Resume a still-open pending purchase instead of creating a duplicate PaymentIntent.
@@ -204,7 +211,9 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const resumable = existing as { id: string; stripe_payment_intent: string; quantity?: number } | null;
+    // Guests always get a fresh order: resuming by email/phone would hand one
+    // person's open checkout (and its order link) to anyone typing that contact.
+    const resumable = customer.guest ? null : (existing as { id: string; stripe_payment_intent: string; quantity?: number } | null);
 
     if (resumable?.stripe_payment_intent) {
       try {
@@ -224,6 +233,7 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
           return {
             clientSecret,
             purchaseId: resumable.id,
+            token: orderToken(resumable.id),
             amountUsdCents: charge,
             quantity: data.quantity != null ? quantity : resumedQty,
             quantityEnabled,
@@ -248,9 +258,9 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
     if (insErr) throw new Error(insErr.message);
     const purchaseId = (inserted as { id: string }).id;
 
+    // No receipt_email: Stripe must not email the customer about the payment.
     const intent = await createPaymentIntent({
       amountUsdCents,
-      customerEmail: email,
       purchaseId,
       userId: context.userId,
       bookId: b.id,
@@ -263,6 +273,7 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
     return {
       clientSecret: intent.client_secret,
       purchaseId,
+      token: orderToken(purchaseId),
       amountUsdCents: intent.amount,
       quantity,
       quantityEnabled,
@@ -277,16 +288,16 @@ export const createBookPaymentIntent = createServerFn({ method: "POST" })
  * discount survives the change.
  */
 export const updateCheckoutQuantity = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: { purchaseId: string; quantity: number; promoCode?: string }) =>
+  .inputValidator((d: { purchaseId: string; token: string; quantity: number; promoCode?: string }) =>
     z.object({
       purchaseId: z.string().uuid(),
+      token: z.string().min(1).max(100),
       quantity: z.number().int().min(1).max(MAX_QUANTITY),
       promoCode: z.string().trim().max(60).optional(),
     }).parse(d),
   )
-  .handler(async ({ data, context }) => {
-    const { purchase, unitPriceCents } = await loadOpenCheckout(data.purchaseId, context.userId);
+  .handler(async ({ data }) => {
+    const { purchase, unitPriceCents } = await loadOpenCheckout(data.purchaseId, data.token);
 
     let cents = unitPriceCents * data.quantity;
     if (data.promoCode) cents = await applyPromoDiscount(cents, data.promoCode);
@@ -307,15 +318,17 @@ type OpenCheckout = {
   unitPriceCents: number;
 };
 
-/** Loads a pending checkout the caller owns, with its book's list price. */
-async function loadOpenCheckout(purchaseId: string, userId: string): Promise<OpenCheckout> {
+/** Loads a pending checkout the caller holds the order token for, with its book's list price. */
+async function loadOpenCheckout(purchaseId: string, token: string): Promise<OpenCheckout> {
+  const { verifyOrderToken } = await import("@/lib/guest.server");
+  if (!verifyOrderToken(purchaseId, token)) throw new Error("Checkout session not found.");
   const purchases = await bookPurchasesTable();
   const { data: purchase } = await purchases
     .select(await withQuantityCol("id, user_id, book_id, status, stripe_payment_intent"))
     .eq("id", purchaseId)
     .maybeSingle();
   const p = purchase as OpenCheckout["purchase"] | null;
-  if (!p || p.user_id !== userId) throw new Error("Checkout session not found.");
+  if (!p) throw new Error("Checkout session not found.");
   if (p.status !== "pending" || !p.stripe_payment_intent) throw new Error("This checkout session has expired — go back and try again.");
 
   const books = await booksTable();
@@ -343,12 +356,11 @@ async function applyPromoDiscount(baseCents: number, code: string): Promise<numb
 
 /** Validates a Stripe promotion code and applies the discount to the pending PaymentIntent. */
 export const applyCheckoutPromoCode = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: { purchaseId: string; code: string }) =>
-    z.object({ purchaseId: z.string().uuid(), code: z.string().trim().min(1).max(60) }).parse(d),
+  .inputValidator((d: { purchaseId: string; token: string; code: string }) =>
+    z.object({ purchaseId: z.string().uuid(), token: z.string().min(1).max(100), code: z.string().trim().min(1).max(60) }).parse(d),
   )
-  .handler(async ({ data, context }) => {
-    const { purchase, unitPriceCents } = await loadOpenCheckout(data.purchaseId, context.userId);
+  .handler(async ({ data }) => {
+    const { purchase, unitPriceCents } = await loadOpenCheckout(data.purchaseId, data.token);
     const quantity = Number(purchase.quantity ?? 1) || 1;
     const discounted = await applyPromoDiscount(unitPriceCents * quantity, data.code);
 
@@ -390,6 +402,86 @@ export const reconcileMyPurchases = createServerFn({ method: "POST" })
       } catch { /* next reconcile retries */ }
     }
     return { settled };
+  });
+
+// ---------- Guest order page (/order/$id?t=token) ----------
+
+export type OrderStatus = {
+  id: string;
+  status: string; // pending | paid | failed
+  delivery_status: string;
+  refunded: boolean;
+  amount_usd: number;
+  quantity: number;
+  created_at: string;
+  paid_at: string | null;
+  download_url: string | null;
+  book: { title: string; slug: string | null; author: string | null; cover_url: string | null };
+};
+
+/**
+ * Everything the order page shows, for whoever holds the order link. Also
+ * settles a still-pending payment straight from Stripe, so the page is right
+ * even if the webhook hasn't arrived yet (or after a 3-D Secure redirect).
+ */
+export const getOrderStatus = createServerFn({ method: "GET" })
+  .inputValidator((d: { purchaseId: string; token: string }) =>
+    z.object({ purchaseId: z.string().uuid(), token: z.string().min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<OrderStatus> => {
+    const { verifyOrderToken } = await import("@/lib/guest.server");
+    if (!verifyOrderToken(data.purchaseId, data.token)) throw new Error("Order not found — check the link.");
+
+    const purchases = await bookPurchasesTable();
+    type Row = { id: string; book_id: string; amount_usd: number; status: string; created_at: string; paid_at: string | null; delivery_status: string; delivered_file_path: string | null; stripe_payment_intent: string | null; quantity?: number; refund_status?: string | null };
+    const base = await withQuantityCol("id, book_id, amount_usd, status, created_at, paid_at, delivery_status, delivered_file_path, stripe_payment_intent");
+    const load = async () => {
+      const withRefund = await purchases.select(`${base}, refund_status`).eq("id", data.purchaseId).maybeSingle();
+      if (!withRefund.error) return withRefund.data as unknown as Row | null;
+      if (!isMissingColumn(withRefund.error.message)) throw new Error(withRefund.error.message);
+      const plain = await purchases.select(base).eq("id", data.purchaseId).maybeSingle();
+      if (plain.error) throw new Error(plain.error.message);
+      return plain.data as unknown as Row | null;
+    };
+
+    let row = await load();
+    if (!row) throw new Error("Order not found — check the link.");
+
+    if (row.status === "pending" && row.stripe_payment_intent) {
+      try {
+        const { retrievePaymentIntent, isStripeConfigured } = await import("@/lib/stripe.server");
+        if (isStripeConfigured()) {
+          const outcome = await settleBookPurchase(await retrievePaymentIntent(row.stripe_payment_intent));
+          if (outcome === "granted" || outcome === "failed") row = (await load()) ?? row;
+        }
+      } catch { /* the webhook will settle it; the page polls again */ }
+    }
+
+    const books = await booksTable();
+    const { data: bookRow } = await books.select("title, slug, author, cover_url, file_path").eq("id", row.book_id).maybeSingle();
+    const book = bookRow as { title: string; slug: string; author: string | null; cover_url: string | null; file_path: string | null } | null;
+
+    const refunded = row.refund_status === "refunded";
+    let downloadUrl: string | null = null;
+    const path = row.status === "paid" && !refunded && row.delivery_status === "delivered" ? (row.delivered_file_path ?? book?.file_path ?? null) : null;
+    if (path) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: signed } = await supabaseAdmin.storage.from("book-files").createSignedUrl(path, 3600, { download: true });
+      downloadUrl = signed?.signedUrl ?? null;
+    }
+
+    return {
+      id: row.id,
+      status: row.status,
+      delivery_status: row.delivery_status,
+      refunded,
+      amount_usd: Number(row.amount_usd),
+      quantity: Number(row.quantity ?? 1) || 1,
+      created_at: row.created_at,
+      paid_at: row.paid_at,
+      download_url: downloadUrl,
+      book: { title: book?.title ?? "Book", slug: book?.slug ?? null, author: book?.author ?? null, cover_url: book?.cover_url ?? null },
+    };
   });
 
 // ---------- Reviews (text-only, verified buyers) ----------
@@ -937,7 +1029,8 @@ export const adminDeliverPurchase = createServerFn({ method: "POST" })
         const name = (authUser?.user?.user_metadata as { name?: string } | null)?.name ?? "";
         if (email) {
           const { sendBookDeliveredEmail } = await import("@/lib/email.server");
-          await sendBookDeliveredEmail(email, name, b?.title ?? "Your book").catch(console.error);
+          const { orderPath } = await import("@/lib/guest.server");
+          await sendBookDeliveredEmail(email, name, b?.title ?? "Your book", orderPath(p.id)).catch(console.error);
         }
       } catch { /* notification is best-effort */ }
     })();

@@ -23,6 +23,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ToolsIndexRouteImport } from './routes/tools.index'
 import { Route as BooksIndexRouteImport } from './routes/books.index'
 import { Route as ToolsStoreRouteImport } from './routes/tools.store'
+import { Route as OrderIdRouteImport } from './routes/order.$id'
 import { Route as CheckoutSlugRouteImport } from './routes/checkout.$slug'
 import { Route as BooksSlugRouteImport } from './routes/books.$slug'
 import { Route as ApiUnsubscribeRouteImport } from './routes/api/unsubscribe'
@@ -114,6 +115,11 @@ const ToolsStoreRoute = ToolsStoreRouteImport.update({
   id: '/store',
   path: '/store',
   getParentRoute: () => ToolsRoute,
+} as any)
+const OrderIdRoute = OrderIdRouteImport.update({
+  id: '/order/$id',
+  path: '/order/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutSlugRoute = CheckoutSlugRouteImport.update({
   id: '/checkout/$slug',
@@ -247,6 +253,7 @@ export interface FileRoutesByFullPath {
   '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/books/$slug': typeof BooksSlugRoute
   '/checkout/$slug': typeof CheckoutSlugRoute
+  '/order/$id': typeof OrderIdRoute
   '/tools/store': typeof ToolsStoreRoute
   '/books/': typeof BooksIndexRoute
   '/tools/': typeof ToolsIndexRoute
@@ -280,6 +287,7 @@ export interface FileRoutesByTo {
   '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/books/$slug': typeof BooksSlugRoute
   '/checkout/$slug': typeof CheckoutSlugRoute
+  '/order/$id': typeof OrderIdRoute
   '/tools/store': typeof ToolsStoreRoute
   '/books': typeof BooksIndexRoute
   '/tools': typeof ToolsIndexRoute
@@ -319,6 +327,7 @@ export interface FileRoutesById {
   '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/books/$slug': typeof BooksSlugRoute
   '/checkout/$slug': typeof CheckoutSlugRoute
+  '/order/$id': typeof OrderIdRoute
   '/tools/store': typeof ToolsStoreRoute
   '/books/': typeof BooksIndexRoute
   '/tools/': typeof ToolsIndexRoute
@@ -358,6 +367,7 @@ export interface FileRouteTypes {
     | '/api/unsubscribe'
     | '/books/$slug'
     | '/checkout/$slug'
+    | '/order/$id'
     | '/tools/store'
     | '/books/'
     | '/tools/'
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/api/unsubscribe'
     | '/books/$slug'
     | '/checkout/$slug'
+    | '/order/$id'
     | '/tools/store'
     | '/books'
     | '/tools'
@@ -429,6 +440,7 @@ export interface FileRouteTypes {
     | '/api/unsubscribe'
     | '/books/$slug'
     | '/checkout/$slug'
+    | '/order/$id'
     | '/tools/store'
     | '/books/'
     | '/tools/'
@@ -465,6 +477,7 @@ export interface RootRouteChildren {
   ToolsRoute: typeof ToolsRouteWithChildren
   ApiUnsubscribeRoute: typeof ApiUnsubscribeRoute
   CheckoutSlugRoute: typeof CheckoutSlugRoute
+  OrderIdRoute: typeof OrderIdRoute
   ApiAuthForgotPasswordRoute: typeof ApiAuthForgotPasswordRoute
   ApiAuthGoogleRoute: typeof ApiAuthGoogleRouteWithChildren
   ApiAuthLoginRoute: typeof ApiAuthLoginRoute
@@ -575,6 +588,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/tools/store'
       preLoaderRoute: typeof ToolsStoreRouteImport
       parentRoute: typeof ToolsRoute
+    }
+    '/order/$id': {
+      id: '/order/$id'
+      path: '/order/$id'
+      fullPath: '/order/$id'
+      preLoaderRoute: typeof OrderIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/checkout/$slug': {
       id: '/checkout/$slug'
@@ -845,6 +865,7 @@ const rootRouteChildren: RootRouteChildren = {
   ToolsRoute: ToolsRouteWithChildren,
   ApiUnsubscribeRoute: ApiUnsubscribeRoute,
   CheckoutSlugRoute: CheckoutSlugRoute,
+  OrderIdRoute: OrderIdRoute,
   ApiAuthForgotPasswordRoute: ApiAuthForgotPasswordRoute,
   ApiAuthGoogleRoute: ApiAuthGoogleRouteWithChildren,
   ApiAuthLoginRoute: ApiAuthLoginRoute,

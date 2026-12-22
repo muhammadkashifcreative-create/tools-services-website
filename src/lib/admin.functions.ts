@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireDirectAuth as requireSupabaseAuth, isAdminUser } from "@/lib/direct-auth-middleware.server";
 import { booksTable, bookPurchasesTable, bookReviewsTable, withQuantityCol } from "@/lib/book-purchases.server";
+import { contactLabel } from "@/lib/guest-contact";
 
 async function assertAdmin(context: { email?: string; userId?: string }) {
   if (!(await isAdminUser(context))) throw new Error("Forbidden");
@@ -80,7 +81,7 @@ export const adminListOrders = createServerFn({ method: "GET" })
       reviewedPairKeys(bookIds),
     ]);
     const byId = new Map((profiles ?? []).map((p) => [p.id, p]));
-    const emailById = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+    const emailById = new Map((authUsers?.users ?? []).map((u) => [u.id, contactLabel(u.email)]));
 
     return rows.map((r) => ({
       id: r.id,
@@ -141,7 +142,7 @@ export const adminListUsers = createServerFn({ method: "GET" })
 
     // Fetch emails from auth.users
     const { data: authUsers } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+    const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, contactLabel(u.email)]));
 
     const purchases = await bookPurchasesTable();
     const { data: agg } = ids.length

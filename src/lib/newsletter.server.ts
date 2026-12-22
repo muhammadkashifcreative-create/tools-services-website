@@ -58,7 +58,8 @@ async function collectRecipients(): Promise<Recipient[]> {
     const { data } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
     const users = data?.users ?? [];
     for (const u of users) {
-      if (!u.email || optedOut.has(u.id)) continue;
+      // Guest buyers never signed up for marketing email.
+      if (!u.email || optedOut.has(u.id) || (u.user_metadata as { guest?: boolean } | null)?.guest) continue;
       const name = ((u.user_metadata as { name?: string } | null)?.name ?? u.email.split("@")[0]) || "there";
       recipients.push({ id: u.id, email: u.email, name, unsubUrl: unsubscribeUrl(u.id) });
       seenEmails.add(u.email.toLowerCase());

@@ -68,3 +68,47 @@ export function tgCaseReply(email: string, subject: string, caseId: string) {
     `💬 <b>Customer Replied to Case</b>\n👤 ${maskEmail(email)}\n📋 ${esc(subject)}\n🆔 #${caseId.slice(0, 8).toUpperCase()}`,
   );
 }
+
+/**
+ * Admin alert for a paid book order: who paid, how much, and what that
+ * customer has spent with us so far (all paid, non-refunded orders).
+ */
+export async function tgBookSale(sale: {
+  purchaseId: string;
+  userId: string;
+  bookTitle: string;
+  paidUsd: number;
+  quantity: number;
+  instantDelivery: boolean;
+}) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { contactLabel } = await import("@/lib/guest-contact");
+  const { bookPurchasesTable } = await import("@/lib/book-purchases.server");
+
+  const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(sale.userId);
+  const meta = (authUser?.user?.user_metadata ?? {}) as { name?: string; guest?: boolean };
+  const contact = contactLabel(authUser?.user?.email) || "unknown";
+  const name = meta.name && meta.name !== contact ? meta.name : "";
+
+  let orders = 0;
+  let spent = 0;
+  try {
+    const purchases = await bookPurchasesTable();
+    const { data } = await purchases.select("amount_usd, refund_status").eq("user_id", sale.userId).eq("status", "paid");
+    for (const r of (data ?? []) as Array<{ amount_usd: number; refund_status?: string | null }>) {
+      if (r.refund_status === "refunded") continue;
+      orders += 1;
+      spent += Number(r.amount_usd ?? 0);
+    }
+  } catch { /* totals are a nice-to-have */ }
+
+  const lines = [
+    `💰 <b>Payment received — $${sale.paidUsd.toFixed(2)}</b>`,
+    `📚 ${esc(sale.bookTitle)}${sale.quantity > 1 ? ` ×${sale.quantity}` : ""}`,
+    `👤 ${name ? `${esc(name)} · ` : ""}${esc(contact)}${meta.guest ? " (guest)" : ""}`,
+    `📊 Customer total: $${spent.toFixed(2)} across ${orders} order${orders === 1 ? "" : "s"}`,
+    `🆔 #${sale.purchaseId.slice(0, 8).toUpperCase()}`,
+  ];
+  if (!sale.instantDelivery) lines.push("⚠️ NEEDS DELIVERY — fulfil it in Admin → Sales");
+  return notifyTelegram(lines.join("\n"));
+}

@@ -158,55 +158,44 @@ function BookDetailPage() {
                     ${(Number(book.price_usd) * qty).toFixed(2)} USD · one-time payment
                   </p>
                 </div>
-                {authed ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="inline-flex items-center rounded-xl border border-border/60">
-                      <button
-                        type="button"
-                        onClick={() => setQty((q) => Math.max(1, q - 1))}
-                        disabled={qty <= 1}
-                        aria-label="Decrease quantity"
-                        className="flex h-12 w-11 items-center justify-center rounded-l-xl text-muted-foreground transition hover:bg-accent disabled:opacity-40"
-                      >
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      <span className="flex h-12 w-11 items-center justify-center border-x border-border/60 text-sm font-bold tabular-nums">{qty}</span>
-                      <button
-                        type="button"
-                        onClick={() => setQty((q) => Math.min(99, q + 1))}
-                        disabled={qty >= 99}
-                        aria-label="Increase quantity"
-                        className="flex h-12 w-11 items-center justify-center rounded-r-xl text-muted-foreground transition hover:bg-accent disabled:opacity-40"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <Link
-                      to="/checkout/$slug"
-                      params={{ slug: book.slug }}
-                      search={qty > 1 ? { qty } : {}}
-                      className="inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold text-white shadow-glow transition hover:opacity-90"
-                      style={{ background: "var(--gradient-accent)" }}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex items-center rounded-xl border border-border/60">
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      disabled={qty <= 1}
+                      aria-label="Decrease quantity"
+                      className="flex h-12 w-11 items-center justify-center rounded-l-xl text-muted-foreground transition hover:bg-accent disabled:opacity-40"
                     >
-                      <CreditCard className="h-4 w-4" />
-                      Buy now — secure checkout
-                    </Link>
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <span className="flex h-12 w-11 items-center justify-center border-x border-border/60 text-sm font-bold tabular-nums">{qty}</span>
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.min(99, q + 1))}
+                      disabled={qty >= 99}
+                      aria-label="Increase quantity"
+                      className="flex h-12 w-11 items-center justify-center rounded-r-xl text-muted-foreground transition hover:bg-accent disabled:opacity-40"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
                   </div>
-                ) : (
                   <Link
-                    to="/auth"
-                    search={{ redirect: `/books/${book.slug}` }}
+                    to="/checkout/$slug"
+                    params={{ slug: book.slug }}
+                    search={qty > 1 ? { qty } : {}}
                     className="inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold text-white shadow-glow transition hover:opacity-90"
                     style={{ background: "var(--gradient-accent)" }}
                   >
-                    <LogIn className="h-4 w-4" /> Login to buy
+                    <CreditCard className="h-4 w-4" />
+                    Buy now — secure checkout
                   </Link>
-                )}
+                </div>
               </div>
               <ul className="mt-5 grid gap-2 border-t border-border/60 pt-5 text-xs text-muted-foreground sm:grid-cols-3">
                 <li className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Paid securely via Stripe</li>
                 <li className="inline-flex items-center gap-1.5"><Download className="h-3.5 w-3.5 text-emerald-500" /> Instant download after payment</li>
-                <li className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-500" /> Lifetime access in your Library</li>
+                <li className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-500" /> No account or sign-up needed</li>
               </ul>
             </div>
           </div>
