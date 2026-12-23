@@ -126,14 +126,15 @@ export async function settleBookPurchase(intent: StripePaymentIntent): Promise<S
   const quantity = Number(purchase.quantity ?? 1) || 1;
 
   // No email to the customer — payments are announced only to the admin on Telegram.
-  void (async () => {
-    try {
-      const { tgBookSale } = await import("@/lib/telegram.server");
-      await tgBookSale({ purchaseId: purchase.id, userId: purchase.user_id, bookTitle, paidUsd, quantity, instantDelivery });
-    } catch (e) {
-      console.error("Telegram sale notification failed:", e);
-    }
-  })();
+  // Awaited on purpose: Vercel freezes the function as soon as the response is
+  // sent, so a fire-and-forget send never leaves the server. Failures are
+  // logged but never undo the sale.
+  try {
+    const { tgBookSale } = await import("@/lib/telegram.server");
+    await tgBookSale({ purchaseId: purchase.id, userId: purchase.user_id, bookTitle, paidUsd, quantity, instantDelivery });
+  } catch (e) {
+    console.error(`Telegram sale notification failed for purchase ${purchase.id}:`, e);
+  }
 
   return "granted";
 }

@@ -18,11 +18,23 @@ export async function notifyTelegram(message: string): Promise<void> {
     return;
   }
 
-  const res = await fetch(`${API_ROOT}/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text: message, parse_mode: "HTML" }),
-  });
+  // Up to 3 tries: a dropped connection or Telegram rate limit/5xx shouldn't lose an alert.
+  let res: Response | null = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      res = await fetch(`${API_ROOT}/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text: message, parse_mode: "HTML" }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok || (res.status < 500 && res.status !== 429)) break;
+    } catch (e) {
+      if (attempt === 3) throw e;
+    }
+    await new Promise((r) => setTimeout(r, attempt * 700));
+  }
+  if (!res) throw new Error("Telegram notify failed: no response");
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
